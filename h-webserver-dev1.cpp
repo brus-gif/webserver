@@ -497,6 +497,7 @@
 #include <cctype> 
 #include <string.h>
 #include <stdio.h>
+#include"IO-threadpool.h"
 
 
 //通过文件得到content-type响应头的值
@@ -617,6 +618,7 @@ int sendFile(int cfd, char* file)
         //while (len=read(fd,buf,sizeof(buf))>0)
     {
         int ret = send(cfd, buf, len, 0);
+        usleep(100);
         if (ret == -1)
         {
             perror("send error");
@@ -776,6 +778,7 @@ int recvhttprequest(int cfd, char* buff, size_t length)
     {
         std::cout << "this is a file" << std::endl;
         sendHead(cfd, 200, file, "ok", get_content_type(file),st.st_size);//把状态行（默认传200），响应头，空行一次性先发出去
+        usleep(100);
         sendFile(cfd, file);//把剩下的文件内容发出去
 
     }
@@ -783,10 +786,11 @@ int recvhttprequest(int cfd, char* buff, size_t length)
 }
 
 //就绪的通信事件处理函数
-int recvrequest(int cfd, int epfd, char* buff, int buff_size)
+int recvrequest(int cfd, int epfd)
 {
+    char buff[4096];
     char buf[1024];
-    //int buff_size = sizeof(buff);
+    int buff_size = sizeof(buff);
     int buf_size = sizeof(buf);
     memset(buf, 0, buf_size);
     int total = 0, len = 0;
@@ -914,6 +918,9 @@ int epollrun(unsigned int port)
     ev.data.fd = lfd;
     ev.events = EPOLLIN | EPOLLET;
     epoll_ctl(epfd, EPOLL_CTL_ADD, lfd, &ev);
+    ThreadPool pool{};
+    pool.SetMode(Mode::MODE_COAHCHED);
+    pool.start(4);
     uint size = sizeof(events) / sizeof(events[0]);
     int num, cfd; bool flag = false;
     while (1)
@@ -947,13 +954,13 @@ int epollrun(unsigned int port)
 
             else
             {
-                char buff[4096];
                 std::cout << "Ready event is a communication event, read event ready" << std::endl;
                 //处理就绪的通信事件--有读事件就绪
-                if (recvrequest(cfd, epfd, buff, sizeof(buff)) == -1)
+                /*if (recvrequest(cfd, epfd, buff, sizeof(buff)) == -1)
                 {
                     continue;
-                }
+                }*/
+                pool.tasksubmit(recvrequest, cfd, epfd);
             }
         }
 
